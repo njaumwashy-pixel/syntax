@@ -127,6 +127,43 @@ select:focus {
 	filter: brightness(1.08);
 }
 
+.btn-secondary {
+	width: 100%;
+	background: transparent;
+	color: var(--accent);
+	border: 1px solid var(--accent);
+	border-radius: 6px;
+	padding: 11px;
+	font-family: inherit;
+	font-size: 14px;
+	font-weight: bold;
+	letter-spacing: 1px;
+	cursor: pointer;
+	text-transform: uppercase;
+	margin-bottom: 10px;
+}
+
+.btn-secondary:hover {
+	background: rgba(0, 255, 153, 0.08);
+}
+
+.hint {
+	font-size: 11px;
+	color: var(--muted);
+	margin: 12px 0 0;
+	line-height: 1.5;
+}
+
+.hint code {
+	color: var(--accent);
+}
+
+.form-status {
+	color: var(--accent);
+	font-size: 12px;
+	margin: 10px 0 0;
+}
+
 .form-error {
 	color: var(--danger);
 	font-size: 13px;

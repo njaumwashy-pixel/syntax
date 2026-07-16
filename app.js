@@ -14,14 +14,22 @@ import {
 	shiftDurationMinutes,
 	formatDuration,
 } from './src/schedule.js';
-import { loadShifts, saveShifts } from './src/storage.js';
+import { loadShifts, saveShifts, loadSettings, saveSettings } from './src/storage.js';
 
 /** @type {import('./src/schedule.js').Shift[]} */
 let shifts = loadShifts();
+let settings = loadSettings();
 
 const form = document.getElementById('shift-form');
 const formError = document.getElementById('form-error');
 const weekEl = document.getElementById('week');
+
+const reminderForm = document.getElementById('reminder-form');
+const reminderStatus = document.getElementById('reminder-status');
+const emailInput = document.getElementById('email');
+const timezoneInput = document.getElementById('timezone');
+const leadInput = document.getElementById('lead');
+const exportBtn = document.getElementById('export-btn');
 
 const els = {
 	shifts: document.getElementById('stat-shifts'),
@@ -174,5 +182,51 @@ function handleSubmit(event) {
 	}
 }
 
+function fillReminderForm() {
+	emailInput.value = settings.email || '';
+	timezoneInput.value = settings.timezone || '';
+	leadInput.value = String(settings.leadMinutes || 30);
+}
+
+function showReminderStatus(message) {
+	reminderStatus.textContent = message;
+	reminderStatus.hidden = false;
+}
+
+function readReminderForm() {
+	const lead = Number(leadInput.value);
+	return {
+		email: emailInput.value.trim(),
+		timezone: timezoneInput.value.trim() || 'UTC',
+		leadMinutes: Number.isFinite(lead) && lead > 0 ? Math.round(lead) : 30,
+	};
+}
+
+function handleReminderSubmit(event) {
+	event.preventDefault();
+	settings = readReminderForm();
+	saveSettings(settings);
+	showReminderStatus('Saved. Download schedule.json and commit it to activate reminders.');
+}
+
+function handleExport() {
+	settings = readReminderForm();
+	saveSettings(settings);
+	const payload = { ...settings, shifts };
+	const blob = new Blob([`${JSON.stringify(payload, null, 2)}\n`], { type: 'application/json' });
+	const url = URL.createObjectURL(blob);
+	const a = document.createElement('a');
+	a.href = url;
+	a.download = 'schedule.json';
+	document.body.appendChild(a);
+	a.click();
+	a.remove();
+	URL.revokeObjectURL(url);
+	showReminderStatus('Downloaded schedule.json — commit it to data/schedule.json.');
+}
+
 form.addEventListener('submit', handleSubmit);
+reminderForm.addEventListener('submit', handleReminderSubmit);
+exportBtn.addEventListener('click', handleExport);
+fillReminderForm();
 render();

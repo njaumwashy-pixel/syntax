@@ -51,6 +51,31 @@
 			</form>
 		</section>
 
+		<section class="panel form-panel">
+			<h2>Email reminders</h2>
+			<form id="reminder-form" autocomplete="off">
+				<div class="field">
+					<label for="email">Send reminders to</label>
+					<input type="email" id="email" name="email" placeholder="you@example.com">
+				</div>
+				<div class="field-row">
+					<div class="field">
+						<label for="timezone">Timezone</label>
+						<input type="text" id="timezone" name="timezone" placeholder="Africa/Nairobi">
+					</div>
+					<div class="field">
+						<label for="lead">Remind (min before)</label>
+						<input type="number" id="lead" name="lead" min="1" max="1440" value="30">
+					</div>
+				</div>
+				<button type="submit" class="btn-secondary">Save reminder settings</button>
+				<button type="button" id="export-btn" class="btn-primary">Download schedule.json</button>
+				<p class="hint">Reminders are sent by a scheduled job. Commit the downloaded
+					<code>schedule.json</code> to <code>data/</code> to activate them.</p>
+				<p class="form-status" id="reminder-status" role="status" hidden></p>
+			</form>
+		</section>
+
 		<section class="panel">
 			<div class="summary" id="summary" aria-live="polite">
 				<div class="stat"><span class="stat-value" id="stat-shifts">0</span><span class="stat-label">Shifts</span></div>
