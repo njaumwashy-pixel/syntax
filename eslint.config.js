@@ -4,7 +4,7 @@ import globals from 'globals';
 export default [
 	js.configs.recommended,
 	{
-		files: ['src/**/*.js', 'app.js'],
+		files: ['src/**/*.js', 'app.js', 'login.js', 'signup.js'],
 		languageOptions: {
 			ecmaVersion: 2022,
 			sourceType: 'module',

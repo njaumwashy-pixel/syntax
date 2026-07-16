@@ -10,6 +10,10 @@
 	<header>
 		<h1>SYNTAX</h1>
 		<p class="slogan">Manage the Week</p>
+		<div class="userbar">
+			<span id="user-email" class="user-email"></span>
+			<button type="button" id="logout-btn" class="btn-link">Log out</button>
+		</div>
 	</header>
 
 	<main>
@@ -68,10 +72,9 @@
 						<input type="number" id="lead" name="lead" min="1" max="1440" value="30">
 					</div>
 				</div>
-				<button type="submit" class="btn-secondary">Save reminder settings</button>
-				<button type="button" id="export-btn" class="btn-primary">Download schedule.json</button>
-				<p class="hint">Reminders are sent by a scheduled job. Commit the downloaded
-					<code>schedule.json</code> to <code>data/</code> to activate them.</p>
+				<button type="submit" class="btn-primary">Save reminder settings</button>
+				<p class="hint">A reminder email is sent before each shift, based on your
+					timezone and lead time.</p>
 				<p class="form-status" id="reminder-status" role="status" hidden></p>
 			</form>
 		</section>

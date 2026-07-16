@@ -164,6 +164,52 @@ select:focus {
 	margin: 10px 0 0;
 }
 
+.form-status.is-error {
+	color: var(--danger);
+}
+
+.userbar {
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	gap: 12px;
+	margin-top: 10px;
+	font-size: 13px;
+}
+
+.user-email {
+	color: var(--muted);
+}
+
+.btn-link {
+	background: none;
+	border: none;
+	color: var(--accent);
+	font-family: inherit;
+	font-size: 13px;
+	cursor: pointer;
+	padding: 0;
+	text-decoration: underline;
+}
+
+.auth-main {
+	display: flex;
+	justify-content: center;
+}
+
+.auth-card {
+	width: 100%;
+	max-width: 380px;
+}
+
+.auth-card .hint {
+	text-align: center;
+}
+
+.auth-card .hint a {
+	color: var(--accent);
+}
+
 .form-error {
 	color: var(--danger);
 	font-size: 13px;
