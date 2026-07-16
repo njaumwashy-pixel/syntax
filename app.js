@@ -1,12 +1,11 @@
 /**
  * SYNTAX work-schedule UI. Thin controller that wires the DOM to the pure
- * logic in {@link module:schedule} and persists via {@link module:storage}.
+ * logic in {@link module:schedule} and persists per-user via Supabase
+ * ({@link module:dataStore}). Requires an authenticated session.
  */
 import {
 	DAYS,
 	createShift,
-	addShift,
-	removeShift,
 	groupByDay,
 	minutesByDay,
 	detectConflicts,
@@ -14,11 +13,19 @@ import {
 	shiftDurationMinutes,
 	formatDuration,
 } from './src/schedule.js';
-import { loadShifts, saveShifts, loadSettings, saveSettings } from './src/storage.js';
+import { requireAuth, signOut } from './src/auth.js';
+import { isConfigured } from './src/config.js';
+import {
+	fetchShifts,
+	insertShift,
+	deleteShift,
+	fetchSettings,
+	upsertSettings,
+} from './src/dataStore.js';
 
 /** @type {import('./src/schedule.js').Shift[]} */
-let shifts = loadShifts();
-let settings = loadSettings();
+let shifts = [];
+let settings = { email: '', timezone: 'Africa/Nairobi', leadMinutes: 30 };
 
 const form = document.getElementById('shift-form');
 const formError = document.getElementById('form-error');
@@ -29,7 +36,9 @@ const reminderStatus = document.getElementById('reminder-status');
 const emailInput = document.getElementById('email');
 const timezoneInput = document.getElementById('timezone');
 const leadInput = document.getElementById('lead');
-const exportBtn = document.getElementById('export-btn');
+
+const userEmailEl = document.getElementById('user-email');
+const logoutBtn = document.getElementById('logout-btn');
 
 const els = {
 	shifts: document.getElementById('stat-shifts'),
@@ -150,35 +159,44 @@ function render() {
 	renderWeek();
 }
 
-function persist() {
-	saveShifts(shifts);
-}
-
-function handleRemove(id) {
-	shifts = removeShift(shifts, id);
-	persist();
+async function handleRemove(id) {
+	const previous = shifts;
+	shifts = shifts.filter((s) => s.id !== id);
 	render();
+	try {
+		await deleteShift(id);
+	} catch (err) {
+		shifts = previous;
+		render();
+		showError(err instanceof Error ? err.message : 'Could not remove shift');
+	}
 }
 
-function handleSubmit(event) {
+async function handleSubmit(event) {
 	event.preventDefault();
 	clearError();
 	const data = new FormData(form);
+	let draft;
 	try {
-		const shift = createShift({
+		draft = createShift({
 			title: data.get('title'),
 			day: data.get('day'),
 			start: data.get('start'),
 			end: data.get('end'),
 			notes: data.get('notes'),
 		});
-		shifts = addShift(shifts, shift);
-		persist();
+	} catch (err) {
+		showError(err instanceof Error ? err.message : 'Could not add shift');
+		return;
+	}
+	try {
+		const stored = await insertShift(draft);
+		shifts = [...shifts, stored];
 		render();
 		form.reset();
 		document.getElementById('title').focus();
 	} catch (err) {
-		showError(err instanceof Error ? err.message : 'Could not add shift');
+		showError(err instanceof Error ? err.message : 'Could not save shift');
 	}
 }
 
@@ -188,9 +206,10 @@ function fillReminderForm() {
 	leadInput.value = String(settings.leadMinutes || 30);
 }
 
-function showReminderStatus(message) {
+function showReminderStatus(message, isError = false) {
 	reminderStatus.textContent = message;
 	reminderStatus.hidden = false;
+	reminderStatus.classList.toggle('is-error', isError);
 }
 
 function readReminderForm() {
@@ -202,31 +221,45 @@ function readReminderForm() {
 	};
 }
 
-function handleReminderSubmit(event) {
+async function handleReminderSubmit(event) {
 	event.preventDefault();
 	settings = readReminderForm();
-	saveSettings(settings);
-	showReminderStatus('Saved. Download schedule.json and commit it to activate reminders.');
+	try {
+		await upsertSettings(settings);
+		showReminderStatus('Reminder settings saved.');
+	} catch (err) {
+		showReminderStatus(err instanceof Error ? err.message : 'Could not save settings', true);
+	}
 }
 
-function handleExport() {
-	settings = readReminderForm();
-	saveSettings(settings);
-	const payload = { ...settings, shifts };
-	const blob = new Blob([`${JSON.stringify(payload, null, 2)}\n`], { type: 'application/json' });
-	const url = URL.createObjectURL(blob);
-	const a = document.createElement('a');
-	a.href = url;
-	a.download = 'schedule.json';
-	document.body.appendChild(a);
-	a.click();
-	a.remove();
-	URL.revokeObjectURL(url);
-	showReminderStatus('Downloaded schedule.json — commit it to data/schedule.json.');
+async function handleLogout() {
+	try {
+		await signOut();
+	} finally {
+		window.location.replace('login.html');
+	}
 }
 
-form.addEventListener('submit', handleSubmit);
-reminderForm.addEventListener('submit', handleReminderSubmit);
-exportBtn.addEventListener('click', handleExport);
-fillReminderForm();
-render();
+async function init() {
+	if (!isConfigured()) {
+		showError('Supabase is not configured yet. Set your keys in src/config.js.');
+		return;
+	}
+	const user = await requireAuth();
+	if (!user) return; // redirected to login
+	if (userEmailEl) userEmailEl.textContent = user.email ?? '';
+
+	try {
+		[shifts, settings] = await Promise.all([fetchShifts(), fetchSettings()]);
+	} catch (err) {
+		showError(err instanceof Error ? err.message : 'Could not load your schedule');
+	}
+	fillReminderForm();
+	render();
+
+	form.addEventListener('submit', handleSubmit);
+	reminderForm.addEventListener('submit', handleReminderSubmit);
+	if (logoutBtn) logoutBtn.addEventListener('click', handleLogout);
+}
+
+init();

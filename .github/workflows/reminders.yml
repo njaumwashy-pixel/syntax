@@ -11,7 +11,7 @@ on:
         default: false
 
 permissions:
-  contents: write
+  contents: read
 
 concurrency:
   group: reminders
@@ -25,18 +25,12 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "20"
+      - run: npm ci
       - name: Send due reminders
         env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_SERVICE_KEY: ${{ secrets.SUPABASE_SERVICE_KEY }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
           REMINDER_FROM: ${{ vars.REMINDER_FROM }}
           DRY_RUN: ${{ inputs.dry_run }}
         run: node scripts/send-reminders.mjs
-      - name: Commit updated send log
-        run: |
-          if [[ -n "$(git status --porcelain data/sent-log.json)" ]]; then
-            git config user.name "github-actions[bot]"
-            git config user.email "github-actions[bot]@users.noreply.github.com"
-            git add data/sent-log.json
-            git commit -m "chore: update reminder send log [skip ci]"
-            git push
-          fi

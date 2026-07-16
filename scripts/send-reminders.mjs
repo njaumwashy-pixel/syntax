@@ -1,29 +1,21 @@
 #!/usr/bin/env node
 /**
- * Scheduled reminder sender. Reads the committed schedule, works out which
- * shifts start within the lead window, emails the recipient via Resend, and
- * records what was sent so the same reminder isn't repeated.
+ * Scheduled reminder sender (per-user, Supabase-backed). For every user with a
+ * recipient email, finds shifts starting within their lead window, emails them
+ * via Resend, and records what was sent in `sent_reminders` so the same
+ * reminder isn't repeated.
  *
  * Env:
- *   RESEND_API_KEY  (required to actually send)
- *   REMINDER_FROM   verified "from" address (default onboarding@resend.dev)
- *   DRY_RUN         if "true", log instead of sending
+ *   SUPABASE_URL          (required)
+ *   SUPABASE_SERVICE_KEY  (required — service role key, bypasses RLS)
+ *   RESEND_API_KEY        (required unless DRY_RUN)
+ *   REMINDER_FROM         verified "from" address (default onboarding@resend.dev)
+ *   DRY_RUN               if "true", log instead of sending
  *
  * Run from the repo root: `node scripts/send-reminders.mjs`
  */
-import { readFile, writeFile } from 'node:fs/promises';
+import { createClient } from '@supabase/supabase-js';
 import { zonedNow, dueReminders, reminderEmail } from '../src/reminders.js';
-
-const SCHEDULE_PATH = new URL('../data/schedule.json', import.meta.url);
-const SENT_LOG_PATH = new URL('../data/sent-log.json', import.meta.url);
-
-async function readJson(path, fallback) {
-  try {
-    return JSON.parse(await readFile(path, 'utf8'));
-  } catch {
-    return fallback;
-  }
-}
 
 async function sendEmail({ apiKey, from, to, subject, text }) {
   const res = await fetch('https://api.resend.com/emails', {
@@ -35,67 +27,86 @@ async function sendEmail({ apiKey, from, to, subject, text }) {
     body: JSON.stringify({ from, to, subject, text }),
   });
   if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`Resend API ${res.status}: ${body}`);
+    throw new Error(`Resend API ${res.status}: ${await res.text()}`);
   }
   return res.json();
 }
 
 async function main() {
-  const config = await readJson(SCHEDULE_PATH, null);
-  if (!config) {
-    console.error('No data/schedule.json found — nothing to do.');
-    return;
-  }
-
-  const { email, timezone = 'UTC', leadMinutes = 30, shifts = [] } = config;
-  if (!email) {
-    console.log('No recipient email configured in data/schedule.json — skipping.');
-    return;
-  }
-
-  const now = new Date();
-  const { day, minutes, dateStr } = zonedNow(now, timezone);
-
-  const sentLog = await readJson(SENT_LOG_PATH, {});
-  const sentKeys = Object.keys(sentLog);
-
-  const due = dueReminders({ shifts, day, minutes, dateStr, leadMinutes, sentKeys });
-  console.log(`[${dateStr} ${day} ${minutes}m ${timezone}] ${due.length} reminder(s) due.`);
-  if (due.length === 0) {
-    await pruneLog(sentLog, dateStr);
-    return;
+  const url = process.env.SUPABASE_URL;
+  const serviceKey = process.env.SUPABASE_SERVICE_KEY;
+  if (!url || !serviceKey) {
+    throw new Error('SUPABASE_URL and SUPABASE_SERVICE_KEY are required.');
   }
 
   const apiKey = process.env.RESEND_API_KEY;
   const from = process.env.REMINDER_FROM || 'SYNTAX <onboarding@resend.dev>';
   const dryRun = process.env.DRY_RUN === 'true';
-
   if (!apiKey && !dryRun) {
     throw new Error('RESEND_API_KEY is not set. Add it as a repo secret.');
   }
 
-  for (const reminder of due) {
-    const { subject, text } = reminderEmail(reminder);
-    if (dryRun) {
-      console.log(`DRY_RUN would email ${email}: ${subject}`);
-    } else {
-      await sendEmail({ apiKey, from, to: email, subject, text });
-      console.log(`Sent to ${email}: ${subject}`);
+  const supabase = createClient(url, serviceKey, { auth: { persistSession: false } });
+  const now = new Date();
+
+  const { data: users, error: usersErr } = await supabase
+    .from('reminder_settings')
+    .select('user_id, email, timezone, lead_minutes')
+    .neq('email', '');
+  if (usersErr) throw usersErr;
+
+  let sentCount = 0;
+  for (const user of users ?? []) {
+    const { day, minutes, dateStr } = zonedNow(now, user.timezone || 'UTC');
+
+    const { data: rows, error: shiftsErr } = await supabase
+      .from('shifts')
+      .select('id, title, day, start_time, end_time, notes')
+      .eq('user_id', user.user_id);
+    if (shiftsErr) throw shiftsErr;
+
+    const shifts = (rows ?? []).map((r) => ({
+      id: r.id,
+      title: r.title,
+      day: r.day,
+      start: r.start_time,
+      end: r.end_time,
+      notes: r.notes ?? '',
+    }));
+
+    const candidates = dueReminders({
+      shifts,
+      day,
+      minutes,
+      dateStr,
+      leadMinutes: user.lead_minutes || 30,
+    });
+    if (candidates.length === 0) continue;
+
+    // Filter out reminders already recorded as sent.
+    const keys = candidates.map((c) => c.key);
+    const { data: already, error: sentErr } = await supabase
+      .from('sent_reminders')
+      .select('key')
+      .in('key', keys);
+    if (sentErr) throw sentErr;
+    const sent = new Set((already ?? []).map((r) => r.key));
+
+    for (const reminder of candidates) {
+      if (sent.has(reminder.key)) continue;
+      const { subject, text } = reminderEmail(reminder);
+      if (dryRun) {
+        console.log(`DRY_RUN would email ${user.email}: ${subject}`);
+      } else {
+        await sendEmail({ apiKey, from, to: user.email, subject, text });
+        await supabase.from('sent_reminders').insert({ key: reminder.key });
+        console.log(`Sent to ${user.email}: ${subject}`);
+      }
+      sentCount += 1;
     }
-    sentLog[reminder.key] = new Date().toISOString();
   }
 
-  await pruneLog(sentLog, dateStr);
-}
-
-/** Keep only entries for the current date so the log doesn't grow forever. */
-async function pruneLog(sentLog, dateStr) {
-  const pruned = {};
-  for (const [key, value] of Object.entries(sentLog)) {
-    if (key.startsWith(`${dateStr}|`)) pruned[key] = value;
-  }
-  await writeFile(SENT_LOG_PATH, `${JSON.stringify(pruned, null, 2)}\n`);
+  console.log(`Done. ${sentCount} reminder(s) processed for ${users?.length ?? 0} user(s).`);
 }
 
 main().catch((err) => {
