@@ -7,6 +7,10 @@
  */
 
 export const STORAGE_KEY = 'syntax.schedule.v1';
+export const SETTINGS_KEY = 'syntax.settings.v1';
+
+/** Default reminder settings. */
+export const DEFAULT_SETTINGS = { email: '', timezone: 'Africa/Nairobi', leadMinutes: 30 };
 
 /**
  * Resolve a storage backend. Returns `null` when none is available (e.g. SSR or
@@ -70,4 +74,42 @@ export function saveShifts(shifts, backend) {
 export function clearShifts(backend) {
   const store = resolveBackend(backend);
   if (store) store.removeItem(STORAGE_KEY);
+}
+
+/**
+ * Load reminder settings, filling in any missing fields from
+ * {@link DEFAULT_SETTINGS}.
+ *
+ * @param {Storage} [backend]
+ * @returns {{ email: string, timezone: string, leadMinutes: number }}
+ */
+export function loadSettings(backend) {
+  const store = resolveBackend(backend);
+  if (!store) return { ...DEFAULT_SETTINGS };
+  try {
+    const raw = store.getItem(SETTINGS_KEY);
+    if (!raw) return { ...DEFAULT_SETTINGS };
+    const parsed = JSON.parse(raw);
+    return { ...DEFAULT_SETTINGS, ...parsed };
+  } catch {
+    return { ...DEFAULT_SETTINGS };
+  }
+}
+
+/**
+ * Persist reminder settings.
+ *
+ * @param {{ email?: string, timezone?: string, leadMinutes?: number }} settings
+ * @param {Storage} [backend]
+ * @returns {boolean} `true` if the write succeeded.
+ */
+export function saveSettings(settings, backend) {
+  const store = resolveBackend(backend);
+  if (!store) return false;
+  try {
+    store.setItem(SETTINGS_KEY, JSON.stringify({ ...DEFAULT_SETTINGS, ...settings }));
+    return true;
+  } catch {
+    return false;
+  }
 }
